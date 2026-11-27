@@ -92,3 +92,14 @@ class ScopeLoad:
             ('修订次数乘报价日', round(self.aged_variance, 4)),
             ('高额无证据暴露', round(self.review_gap, 4)),
         )
+
+
+# Compatibility exports for the current-shift makeup ticket feature.
+from ..makeup_desk.core import MakeupOrder, MakeupPlan  # noqa: E402,F401
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

@@ -24,13 +24,31 @@ def limits(capacity=12,strategy='balanced'):
 def public_plan(payload):
     if not isinstance(payload,dict):
         raise ValueError('须为 JSON 对象')
-    legal={'records','as_of','capacity','strategy'} if 'records' in payload else {'capacity','strategy'}
+    makeup_keys = (
+        'makeup_capacity', 'makeup_quota', 'makeup_station_capacity',
+        'station_capacity', 'quota', 'makeup_budget', 'remeasure_capacity',
+        'budget', 'item_quota', 'max_missing', 'per_ticket_limit',
+        'ticket_quota', 'max_items',
+    )
+    legal={'records','as_of','capacity','strategy', *makeup_keys}
+    if not isinstance(payload,dict):
+        raise ValueError('须为 JSON 对象')
+    legal={'records','as_of','capacity','strategy', *makeup_keys} if 'records' in payload else {
+               'capacity','strategy', *makeup_keys}
     if payload.keys()-legal:
         raise ValueError('单据字段未登记')
     options=limits(payload.get('capacity',12),payload.get('strategy','balanced'))
+    makeup_options={}
+    for key in makeup_keys:
+        if key in payload:
+            value=payload[key]
+            if type(value) is not int or not 0 <= value <= 60:
+                raise ValueError('补测额度须为 0 至 60 的整数')
+            makeup_options[key]=value
     if 'records' not in payload:
-        return preview(options.capacity,options.strategy)
-    return execute(payload['records'],options.capacity,options.strategy,as_of=payload.get('as_of',96))
+        return preview(options.capacity,options.strategy,**makeup_options)
+    return execute(payload['records'],options.capacity,options.strategy,as_of=payload.get('as_of',96),
+                   **makeup_options)
 
 
 class WorkbenchView(MethodView):
@@ -77,8 +95,26 @@ app.add_url_rule('/api/scopebill/stages/<stage>',view_func=handler,methods=['GET
 app.add_url_rule('/api/scopebill/run',view_func=handler,methods=['POST'])
 
 
+@app.get('/api/scopebill/makeup')
+@app.get('/api/scopebill/makeup_orders')
+@app.get('/api/scopebill/remeasure_orders')
+def makeup_overview():
+    try:
+        capacity = int(request.args.get('capacity', '12'))
+        makeup_capacity = request.args.get('makeup_capacity')
+        options = {}
+        if makeup_capacity is not None:
+            options['makeup_capacity'] = int(makeup_capacity)
+        report = preview(capacity, request.args.get('strategy', 'balanced'), **options)
+        return report['makeup']
+    except (TypeError, ValueError) as rejected:
+        return {'code':'INVALID_BATCH','message':str(rejected)},422
+
+
 def cli_evaluate(options):
     request_data={'capacity':options.capacity,'strategy':options.strategy}
+    if options.makeup_capacity is not None:
+        request_data['makeup_capacity']=options.makeup_capacity
     if options.input:
         request_data.update(open_fixture(options.input))
     return dumps(public_plan(request_data),ensure_ascii=False,indent=2,allow_nan=False)+'\n'
@@ -89,6 +125,7 @@ def main():
     parser.add_argument('command',choices=('evaluate','serve'))
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--capacity',type=int,default=12)
+    parser.add_argument('--makeup-capacity',type=int,default=None)
     parser.add_argument('--strategy',default='balanced')
     parser.add_argument('--input',type=Path)
     parser.add_argument('--output',type=Path)

@@ -56,3 +56,10 @@ def check_price_evidence(records):
         for check in required:
             guide.append({'签收单':review,'作业区':ticket['zone'],'处置':ticket['state'],**check})
     return guide
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

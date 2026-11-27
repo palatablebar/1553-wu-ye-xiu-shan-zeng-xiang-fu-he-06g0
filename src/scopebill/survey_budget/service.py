@@ -137,3 +137,10 @@ def operating_group(assessments, progression):
         band=price_group(source[work.key])
         cells[work.cohort,band] += work.cost
     return [{ '作业区': zone, '增项档': band, '班组用量': total } for (zone,band),total in sorted(cells.items())]
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

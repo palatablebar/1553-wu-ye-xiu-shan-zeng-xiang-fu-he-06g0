@@ -46,3 +46,10 @@ def document_control(rows):
         note = register_price_evidence(row['measurements'], row['estimate'])
         register.append({'单号': row['key'], '区段': row['zone'], '处置': row['state'], **note})
     return register
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

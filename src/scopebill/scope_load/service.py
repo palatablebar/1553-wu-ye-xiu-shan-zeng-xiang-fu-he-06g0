@@ -129,3 +129,30 @@ def render_joint_experiments(vector, reference, score):
         scenario=replace(vector,values=normalized,input_values=adjusted,factors=measured,excursions=signals)
         replies.append(action.evidence(base,score(scenario),signals))
     return replies
+
+
+# Current-shift joint-donor completion and makeup ticket planning.
+from ..makeup_desk.core import (  # noqa: E402
+    MakeupLedger,
+    MakeupOrder,
+    MakeupPlan,
+    build_model_evaluator,
+    issue_makeup_orders,
+    joint_completions,
+    plan_makeup_orders,
+)
+
+complete_missing_from_zone = joint_completions
+
+__all__ = (
+    'fit_features', 'transform', 'transform_all', 'transform_windows',
+    'feature_evidence', 'render_interventions', 'business_factors',
+    'measure_review', 'render_joint_experiments', 'issue_makeup_orders',
+    'plan_makeup_orders', 'joint_completions', 'complete_missing_from_zone',
+    'build_model_evaluator', 'MakeupLedger', 'MakeupOrder', 'MakeupPlan',
+)
+
+
+def __getattr__(name):
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

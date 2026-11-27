@@ -10,6 +10,7 @@ from .addendum_replay import service as calibration_service
 from .building_portfolio import service as monitor_service
 from .survey_budget import service as dispatch_service
 from .price_evidence import service as audit_service
+from .makeup_desk import MakeupLedger, build_model_evaluator, issue_makeup_orders
 from .approval_dates import contracts as window_contract
 
 PRESET = Path(__file__).resolve().parents[2] / 'sample_data' / 'variation_forms_sample.json'
@@ -105,7 +106,8 @@ def calibrate_cell(source, oversight):
     return parameters,verified,output
 
 
-def execute(documents, capacity=12, mode='balanced', *, as_of=96):
+def execute(documents, capacity=12, mode='balanced', as_of=96, makeup_capacity=None,
+            makeup_station_capacity=None, makeup_quota=None, **makeup_options):
     intake, windows, state = worksheet(documents,as_of)
     features = feature_service.transform_windows(windows,state)
     kernel, fitted_calibration, (recent, shift) = calibrate_cell(features, state)
@@ -115,6 +117,32 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     drift=monitor_service.scan_current(previous,features.live,state.fingerprint)
     coverage=monitor_service.coverage_by_group(features.calibration,features.live)
     allocation=dispatch_service.plan_jobs(checked_live,drift.domain,capacity,mode)
+    makeup_policy = dispatch_service.Policy.select(capacity, mode)
+    makeup_evaluator = build_model_evaluator(
+        reference=state, model=kernel, calibration=fitted_calibration,
+        attention=drift.domain, policy=makeup_policy,
+    )
+    makeup_budget = makeup_station_capacity if makeup_station_capacity is not None else (
+        makeup_capacity if makeup_capacity is not None else capacity
+    )
+    makeup_kwargs = dict(makeup_options)
+    if makeup_quota is not None:
+        makeup_kwargs.setdefault('quota', makeup_quota)
+    makeup_plan = issue_makeup_orders(
+        features.live, windows.train, evaluate=makeup_evaluator,
+        capacity=makeup_budget,
+        attention=drift.domain, policy=makeup_policy,
+        **makeup_kwargs,
+    )
+    makeup_ledger = MakeupLedger(makeup_plan.get('capacity'))
+    makeup_receipt = makeup_ledger.reserve(makeup_plan)
+    makeup_plan['receipt'] = makeup_receipt
+    makeup_plan['ledger_reconciliation'] = makeup_ledger.reconcile()
+    makeup_plan['feature_stamp'] = state.fingerprint
+    makeup_plan['model'] = kernel.name
+    makeup_plan['policy_hash'] = audit_service.policy_fingerprint(
+        makeup_plan.get('capacity'), mode, state.fingerprint, kernel.name
+    )
     closed=audit_service.close_batch(documents,intake,windows,allocation,state.fingerprint,kernel.name,mode)
     performance=calibration_service.performance(evaluated)
     states = dict(closed.totals.states)
@@ -127,6 +155,15 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     ]
     vectors = {item.key: item for item in features.live}
     row_list = rows_for(allocation, scored, vectors)
+    makeup_by_key = {item['key']: item for item in makeup_plan['tickets']}
+    for row in row_list:
+        makeup_ticket = makeup_by_key.get(row['key'])
+        if makeup_ticket is not None and makeup_ticket.get('missing'):
+            row['makeup_order'] = makeup_ticket
+            row['补测单'] = makeup_ticket
+            row['makeup_destination'] = makeup_ticket.get('复核去向')
+            row['补测复核去向'] = makeup_ticket.get('复核去向')
+            row['makeup_stations'] = makeup_ticket.get('stations')
     operating_rows = dispatch_service.operating_ledger(row_list)
     overtime = calibration_service.boundary_diagnostics(evaluated, 0.5)
     sector = calibration_service.sector_replay(evaluated, 0.5)
@@ -147,6 +184,26 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     ]
     details[6]['operating_rows'] = operating_rows
     details[6]['operating_title'] = '增项附件核对单'
+    details[2]['makeup_title'] = '本班补测单'
+    details[2]['本班补测单'] = makeup_plan['orders']
+    details[2]['makeup_orders'] = makeup_plan['orders']
+    details[2]['makeup_tickets'] = makeup_plan['tickets']
+    details[2]['remeasure_orders'] = makeup_plan['orders']
+    details[2]['makeup_plan'] = makeup_plan
+    details[2]['records'].extend(makeup_plan['evidence'])
+    details[7]['makeup_title'] = '补测价证登记'
+    details[7]['makeup_register'] = makeup_plan['register']
+    details[7]['makeup_readings'] = makeup_plan['register']
+    details[7]['reading_register'] = makeup_plan['register']
+    details[7]['补测价证登记'] = makeup_plan['register']
+    details[7]['核对读数复核去向和工位'] = makeup_plan['register']
+    details[7]['makeup_ledger'] = {
+        'receipt': makeup_receipt,
+        'reconciliation': makeup_plan['ledger_reconciliation'],
+        'separate_from_original_dispatch': True,
+    }
+    details[7]['records'].extend(makeup_plan['register'])
+    details[7]['records'].append(makeup_plan['ledger_reconciliation'])
     points = [{'label': row['key'], 'value': row['estimate'], 'state': row['state'], 'zone': row['zone'],
                'upper': row['interval'], 'cost': row['cost']} for row in sorted(row_list, key=lambda row: row['key'])]
     def estimate(vector):
@@ -164,6 +221,17 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
               'policy_hash': closed.policy_hash, 'feature_stamp': state.fingerprint,
               'model': kernel.name, 'run_id': closed.stamp, 'object_name': DISPLAY['object_name'],
               'unit': DISPLAY['unit'], 'sections': details, 'flow_counts': list(states.items()),
+              'makeup': makeup_plan, 'makeup_plan': makeup_plan,
+              'makeup_orders': makeup_plan['orders'], 'makeup_ledger': makeup_plan['ledger_reconciliation'],
+              'makeup_tickets': makeup_plan['tickets'],
+              'remeasure_orders': makeup_plan['orders'],
+              'supplement_orders': makeup_plan['orders'],
+              'makeup_desk': {
+                  'orders': makeup_plan['orders'], 'manual': makeup_plan['manual'],
+                  'ledger': makeup_plan['ledger_reconciliation'],
+                  'receipt': makeup_receipt,
+              },
+              'station_ledger': makeup_plan['ledger_reconciliation'],
               'measures': {'extra_pct': ('增项金额占比', '%'),
  'revisions': ('工程量签单修订', '次'),
  'photos': ('抽验影像证据', '张'),
@@ -173,6 +241,14 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     return overview_report
 
 
-def preview(capacity=12, mode='balanced'):
+def preview(capacity=12, mode='balanced', makeup_capacity=None, **options):
     fixture = open_fixture()
-    return execute(fixture['records'], capacity, mode, as_of=fixture['as_of'])
+    return execute(fixture['records'], capacity, mode, as_of=fixture['as_of'],
+                   makeup_capacity=makeup_capacity, **options)
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from ._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

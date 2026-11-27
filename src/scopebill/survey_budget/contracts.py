@@ -52,3 +52,10 @@ class Plan:
     capacity: int
     balance: int
     used_by_group: tuple[tuple[str, int], ...]
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

@@ -111,3 +111,10 @@ def options(values, missing):
         simulate_revalue_subset(measurements, unobserved),
     )
     return tuple(action for action in cases if action is not None)
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

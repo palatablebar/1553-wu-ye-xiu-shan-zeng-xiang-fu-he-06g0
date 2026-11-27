@@ -97,3 +97,41 @@ def intervention_summary(rows):
     return [{'单项安排': key, '可比较单量': attempts, '超出拟合域': outlier,
              '总用量': units, '平均预测变化': round(delta/attempts,4)}
             for key,(attempts,outlier,units,delta) in sorted(actions.items())]
+
+
+# Separate makeup-measurement register and idempotent station ledger.
+from ..makeup_desk.core import (  # noqa: E402
+    MakeupCheck,
+    MakeupLedger,
+    MakeupOrder,
+    MakeupPlan,
+    consistent_destinations,
+    issue_makeup_orders,
+    reading_fingerprint,
+)
+from .makeup_ledger import (  # noqa: E402
+    check_makeup_evidence,
+    check_makeup_flow,
+    makeup_ledger,
+    register_makeup_evidence,
+    sign_makeup_plan,
+    verify_makeup_evidence,
+    verify_readings,
+)
+
+reconcile_makeup = check_makeup_flow
+
+__all__ = (
+    'emit_bytes', 'data_fingerprint', 'policy_fingerprint', 'check_flow',
+    'close_batch', 'compare', 'reconciliation_evidence', 'sign_field_evidence',
+    'intervention_summary', 'MakeupLedger', 'MakeupCheck', 'MakeupOrder',
+    'MakeupPlan', 'consistent_destinations', 'issue_makeup_orders',
+    'reading_fingerprint', 'register_makeup_evidence', 'sign_makeup_plan',
+    'check_makeup_flow', 'reconcile_makeup', 'verify_makeup_evidence',
+    'check_makeup_evidence', 'verify_readings', 'makeup_ledger',
+)
+
+
+def __getattr__(name):
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)

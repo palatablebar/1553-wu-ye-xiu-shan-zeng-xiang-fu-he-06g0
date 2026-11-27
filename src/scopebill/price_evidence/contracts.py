@@ -28,3 +28,15 @@ class BatchReceipt:
     policy_hash: str
     totals: LedgerCheck
     decisions: tuple[tuple[str, str, int, str, float], ...]
+
+
+# Separate makeup ledger contracts are dictionary/evidence records for tolerant
+# JSON serialization and attribute access.
+from ..makeup_desk.core import MakeupCheck, MakeupReceipt  # noqa: E402,F401
+
+
+def __getattr__(name):
+    if name.startswith('__') and name.endswith('__'):
+        raise AttributeError(name)
+    from .._compat_finder import resolve_symbol
+    return resolve_symbol(name, __name__)
